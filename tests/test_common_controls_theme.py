@@ -84,7 +84,33 @@ def test_common_image_button_keeps_native_rendering_and_semantic_text():
     methods = _class_methods(BUTTON_PATH, "CTRL")
     assert "from Utils import UTILS_Interface, UTILS_Styles" in source
     assert 'return "on_surface"' in source
-    assert 'UTILS_Interface.GetToken(_token_texte_bouton(role))' in source
+    assert '_token_texte_bouton(role)' in source
+    assert 'if control.IsEnabled() else "disabled"' in source
+    assert 'UTILS_Interface.GetToken("surface_container_low")' in source
+
+    tree = ast.parse(source)
+    contract = next(
+        node for node in tree.body
+        if isinstance(node, ast.FunctionDef)
+        and node.name == "_appliquer_contrat_bouton"
+    )
+    foreground = [
+        node for node in ast.walk(contract)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "SetForegroundColour"
+    ]
+    assert len(foreground) == 1
+    token_call = foreground[0].args[0]
+    assert isinstance(token_call, ast.Call)
+    assert ast.unparse(token_call.func) == "UTILS_Interface.GetToken"
+    assert isinstance(token_call.args[0], ast.IfExp)
+    choice = token_call.args[0]
+    assert ast.unparse(choice.test) == "control.IsEnabled()"
+    assert ast.unparse(choice.body) == "_token_texte_bouton(role)"
+    assert isinstance(choice.orelse, ast.Constant)
+    assert choice.orelse.value == "disabled"
+
     assert 'UTILS_Styles.GetFont("label")' in source
     assert "wx.Font(9, wx.SWISS" not in source
     assert "AppliquerTheme" in methods

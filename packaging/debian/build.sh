@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 
 # Construction hors production depuis les fichiers suivis par Git.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -15,8 +16,8 @@ test -f VERSION && test -f teamworks/Teamworks.py && test -f teamworks/Ctrl/CTRL
 python3 - <<'PY'
 from pathlib import Path
 s=Path('teamworks/Ctrl/CTRL_Liste_fichiers.py').read_text()
-assert 'self.InsertStringItem(self.GetItemCount(), "")' in s
-assert 'self.SetStringItem(index, 1, "")' in s
+assert 'self.InsertItem(self.GetItemCount(), "")' in s
+assert 'self.SetItem(index, 1, "")' in s
 PY
 
 version="$(head -n1 VERSION | tr -d '\r\n')"
@@ -45,7 +46,7 @@ git archive --format=tar HEAD -- VERSION teamworks application domain infrastruc
 # L'installation du paquet lui-meme ne telecharge rien.
 if [[ "${TEAMWORKS_DEB_VENDOR:-1}" == 1 ]]; then
     python3 -m venv "$work/build-venv"
-    "$work/build-venv/bin/pip" install --disable-pip-version-check --no-cache-dir \
+    "$work/build-venv/bin/pip" install --disable-pip-version-check --no-cache-dir --no-compile \
         --target "$vendor" --no-deps \
         'appdirs==1.4.4' 'icalendar==6.3.1' 'mailjet-rest==1.5.1' \
         'mysql-connector-python==9.5.0' 'pycryptodome==3.23.0' \
@@ -104,6 +105,12 @@ chmod 755 "$pkg/usr/bin/teamworks-ccns"
 python3 -m compileall -q "$app/teamworks/Ctrl/CTRL_Liste_fichiers.py"
 find "$app" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$app" -type f -name '*.pyc' -delete
+# Exclure les suites de tests des dependances distribuees.
+rm -rf -- "$vendor/icalendar/tests" "$vendor/tests"
+
+# Nettoyage final du paquet complet, dependances incluses.
+find "$pkg" -type d -name __pycache__ -prune -exec rm -rf {} +
+find "$pkg" -type f \( -name '*.pyc' -o -name '*.pyo' \) -delete
 # Audit bloquant AVANT la création de l'artefact.
 python3 packaging/debian/check_privacy.py --stage "$pkg"
 output="$OUT_DIR/teamworks-ccns_${debversion}-1+deb13_${arch}.deb"

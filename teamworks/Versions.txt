@@ -1,4 +1,4 @@
-Version 0.9.2-rc12 :
+Version 0.9.2 :
 
 - Candidat de recette isolée, sans tag ni release publique.
 - TW-UI-01 : transports SMTP V1/V2 et Mailjet qualifiés en simulation,
