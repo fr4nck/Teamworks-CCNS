@@ -40,9 +40,19 @@ def test_presence_calendar_has_no_hand_painted_legacy_chrome():
     assert "wx.Font(" not in source
     assert "couleurFondPanneau" not in source
     assert "couleurFondWidgets" not in source
-    assert '"couleurSelect": "primary"' in source
-    assert '"couleurVacances": "warning"' in source
-    assert "UTILS_Interface.GetToken(token)" in source
+    assert "super()._appliquer_palette()" in source
+
+    shared = _source(
+        ROOT / "teamworks" / "Ctrl" / "CTRL_Calendrier_tw.py"
+    )
+    assert '"couleurSelect": "primary_container"' in shared
+    assert '"couleurSurvol": "primary"' in shared
+    assert '"couleurFontJours": "on_surface"' in shared
+    assert '"couleurFond": "surface_container_lowest"' in shared
+    assert 'palette = UTILS_Interface.GetPalette()' in shared
+    assert 'setattr(self.calendrier, attribut, palette[token])' in shared
+    assert 'fond, palette["warning"], 0.22' in shared
+    assert "self.calendrier.MAJAffichage()" in shared
     assert "def MAJselectionDates" in source
     assert "find_presences_panel" in source
 

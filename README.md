@@ -1,5 +1,7 @@
 # Teamworks-CCNS
 
+Statut actuel : `0.9.2-rc12`
+
 Fork de **Teamworks** orienté **CCNS** pour la gestion d’équipes, de contrats, de classifications et de contrôles métier dans le sport associatif.
 
 Projet d’origine : Teamworks.
