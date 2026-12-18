@@ -951,6 +951,13 @@ jobs:
           if not result.wasSuccessful():
               raise SystemExit(1)
           PY
+      - name: Autoriser le depot Git du conteneur Debian
+        shell: bash
+        run: |
+          test -n "$GITHUB_WORKSPACE"
+          test -d "$GITHUB_WORKSPACE/.git"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" rev-parse --verify HEAD
       - name: Construire et auditer le paquet
         run: bash packaging/debian/build.sh
       - name: Verifier le paquet
