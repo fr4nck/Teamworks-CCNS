@@ -55,5 +55,66 @@ class TestDebianPrivacy(unittest.TestCase):
         self.assertEqual(audit.examiner(self.root), 1)
 
 
+    def test_approved_resources_hashes(self):
+        import hashlib
+
+        repo = SCRIPT.parents[2]
+
+        for rel, expected in audit.APPROVED_RESOURCES.items():
+            source = repo / rel[len(audit.APP):]
+            data = source.read_bytes()
+
+            self.assertEqual(
+                hashlib.sha256(data).hexdigest(),
+                expected
+            )
+
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+
+            self.assertEqual(audit.examiner(self.root), 0)
+
+            target.write_bytes(data + b"modified")
+            self.assertEqual(audit.examiner(self.root), 1)
+            target.unlink()
+
+    def test_unapproved_odt_rejected(self):
+        self.ajouter(
+            audit.APP + "teamworks/Static/Documents/private.odt"
+        )
+        self.assertEqual(audit.examiner(self.root), 1)
+
+    def test_symbolic_secret_and_real_literal(self):
+        rel = audit.APP + "domain/hr_connections/secrets.py"
+        source = SCRIPT.parents[2] / "domain/hr_connections/secrets.py"
+
+        target = self.root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(source.read_bytes())
+
+        self.assertEqual(audit.examiner(self.root), 0)
+
+        with target.open("ab") as stream:
+            stream.write(b"\\npassword = 'synthetic-secret-value'\\n")
+
+        self.assertEqual(audit.examiner(self.root), 1)
+
+    def test_fake_native_library_rejected(self):
+        self.ajouter(
+            audit.VENDOR + "mysql/vendor/private/libfake.so"
+        )
+        self.assertEqual(audit.examiner(self.root), 1)
+
+    def test_unregistered_elf_rejected(self):
+        target = self.root / (
+            audit.VENDOR + "mysql/vendor/private/libfake.so"
+        )
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\\x7fELFsynthetic")
+
+        self.assertEqual(audit.examiner(self.root), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,10 @@ humain de chaque ressource ou des dépendances téléchargées depuis PyPI.
 """
 
 import argparse
+import ast
+import hashlib
+import base64
+import csv
 import re
 import subprocess
 import sys
@@ -69,6 +73,109 @@ SECRET_PATTERNS = (
 # du code métier ; un doute est un blocage, jamais une exclusion automatique.
 
 
+
+# Ressources historiques examinees.
+# Toute modification impose une nouvelle revue.
+APPROVED_RESOURCES = {'opt/teamworks-ccns/app/teamworks/Static/Databases/Villes.db3': 'c05c95bb57e529ac4043f78f4633baa1c1e16a1f8c62daef015f762a24741da2', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Autorisation parentale mineurs - Exemple.odt': 'aa3d79d17972eec4a79caec26ecc28646b7e6a698beacf492d632efb7d539cd8', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Certificat de travail - Exemple.odt': 'd76184996b57bb1d009b1b41f024757859709f877f0502e2d5f65e900719f5ec', "opt/teamworks-ccns/app/teamworks/Static/Documents/Confirmation d'embauche - Exemple.odt": '22f64d3f2645948c704003b7c50b20dea63e5d92f0994af789ac1c6044c1b23e', "opt/teamworks-ccns/app/teamworks/Static/Documents/Contrat d'engagement éducatif - Exemple.odt": '5c9135da0c6ad234f068cd02894e840f6154135323ef31e5da0e75b9954509b9', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Contrat à durée déterminée - Exemple.odt': '4208623da622dbd80eb5f2b29aa7f4511e385f47ca3714523cc161d0e64febe8', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Fiche candidature animateur - Exemple.odt': '91d72873a24a4fbc87be61c1bb5fdbc54af9e44ba725f97c659f73a358b945e9', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Fiche renseignements salarié - Exemple.odt': 'f87405eb145bfaea8ac88fd40b9be8b01bb874a558ff32d8b107f6ca1f0a0537', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Invitation réunion - Exemple.odt': '8776df966382b308fe3bb45191e5a4ff8d1977ca968173d4b0cd9377f5ce2c8c', 'opt/teamworks-ccns/app/teamworks/Static/Documents/Lettre de refus - Exemple.odt': 'd7b251c747a78626c9081a95b377ba017c50b5b10afee997f7ce10a7d8ebff46'}
+
+def _sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _symbolic_secret(data, match, rel):
+    if rel != APP + "domain/hr_connections/secrets.py":
+        return False
+
+    line = data[:match.start()].count(b"\n") + 1
+
+    try:
+        tree = ast.parse(data)
+    except SyntaxError:
+        return False
+
+    for node in tree.body:
+        if not isinstance(node, ast.ClassDef):
+            continue
+        if node.name != "SecretKind":
+            continue
+
+        for child in node.body:
+            if not isinstance(child, ast.Assign):
+                continue
+            if child.lineno != line:
+                continue
+            if len(child.targets) != 1:
+                continue
+
+            target = child.targets[0]
+            value = child.value
+
+            if (
+                isinstance(target, ast.Name)
+                and isinstance(value, ast.Constant)
+                and isinstance(value.value, str)
+                and target.id.lower() == value.value
+                and value.value in {
+                    "password", "passwd", "passphrase",
+                    "client_secret", "api_key",
+                    "access_token", "auth_token",
+                    "db_password", "smtp_password",
+                    "private_key"
+                }
+            ):
+                return True
+
+    return False
+
+
+def _mysql_native_library(path, rel, dossier):
+    prefix = VENDOR + "mysql/vendor/private/"
+
+    if not rel.startswith(prefix):
+        return False
+
+    if not re.fullmatch(
+        r"(?:sasl2/)?lib[A-Za-z0-9_+-]+\.so(?:\.[0-9]+)*",
+        rel[len(prefix):]
+    ):
+        return False
+
+    data = path.read_bytes()
+
+    if not data.startswith(b"\x7fELF"):
+        return False
+
+    vendor = dossier / VENDOR
+
+    records = list(vendor.glob(
+        "mysql_connector_python-9.5.0.dist-info/RECORD"
+    ))
+
+    if len(records) != 1:
+        return False
+
+    expected_path = rel[len(VENDOR):]
+
+    actual = base64.urlsafe_b64encode(
+        hashlib.sha256(data).digest()
+    ).decode("ascii").rstrip("=")
+
+    with records[0].open(
+        encoding="utf-8", newline=""
+    ) as stream:
+        for row in csv.reader(stream):
+            if len(row) != 3:
+                continue
+
+            if row[0] == expected_path:
+                return (
+                    row[1] == "sha256=" + actual
+                    and row[2] == str(len(data))
+                )
+
+    return False
+
+
 def _autorise(rel):
     if rel in ONLY_FILES:
         return True
@@ -109,8 +216,15 @@ def examiner(dossier):
         if not p.is_file() or not _autorise(rel):
             erreurs.append((rel, "fichier extérieur à la liste blanche"))
             continue
+        if rel in APPROVED_RESOURCES:
+            if _sha256(p) != APPROVED_RESOURCES[rel]:
+                erreurs.append((rel, "ressource historique modifiee"))
+            continue
+
         risque = _risque_nom(rel)
         if risque:
+            if _mysql_native_library(p, rel, dossier):
+                continue
             erreurs.append((rel, risque))
             continue
         # Les dépendances PyPI sont des paquets tiers publics : on y contrôle
@@ -124,7 +238,12 @@ def examiner(dossier):
             erreurs.append((rel, "texte de taille excessive, revue requise"))
             continue
         for motif_nom, motif in SECRET_PATTERNS:
-            if motif.search(donnees):
+            for match in motif.finditer(donnees):
+                if (
+                    motif_nom == "secret littéral"
+                    and _symbolic_secret(donnees, match, rel)
+                ):
+                    continue
                 erreurs.append((rel, motif_nom))
     for rel in sorted(REQUIRED - fichiers):
         erreurs.append((rel, "fichier attendu absent"))
