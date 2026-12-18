@@ -15,8 +15,8 @@ test -f VERSION && test -f teamworks/Teamworks.py && test -f teamworks/Ctrl/CTRL
 python3 - <<'PY'
 from pathlib import Path
 s=Path('teamworks/Ctrl/CTRL_Liste_fichiers.py').read_text()
-assert 'self.InsertStringItem(self.GetItemCount(), "")' in s
-assert 'self.SetStringItem(index, 1, "")' in s
+assert 'self.InsertItem(self.GetItemCount(), "")' in s
+assert 'self.SetItem(index, 1, "")' in s
 PY
 
 version="$(head -n1 VERSION | tr -d '\r\n')"
