@@ -7,7 +7,7 @@ from pathlib import Path
 SOURCE = Path(__file__).resolve().parents[1] / "teamworks" / "Ctrl" / "CTRL_Questionnaire.py"
 
 
-def test_hypertreelist_questionnaire_uses_setpydata():
+def test_hypertreelist_questionnaire_uses_setitemdata():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"), filename=str(SOURCE))
     ctrl = next(
         node for node in tree.body
@@ -30,7 +30,7 @@ def test_hypertreelist_questionnaire_uses_setpydata():
         and node.func.attr in ("SetItemData", "SetPyData")
     ]
     assert len(updates) == 2, "Les nœuds catégorie/question doivent conserver leurs données"
-    assert all(node.func.attr == "SetPyData" for node in updates)
+    assert all(node.func.attr == "SetItemData" for node in updates)
     assert {
         (ast.unparse(node.args[0]), ast.unparse(node.args[1])) for node in updates
     } == {
