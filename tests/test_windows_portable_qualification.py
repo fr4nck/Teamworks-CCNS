@@ -69,10 +69,10 @@ def test_empty_build_marker_is_rejected_before_launch(tmp_path):
     env["TMP"] = str(tmp_path)
     result = subprocess.run([SHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
                              str(SCRIPT), "-PackageDirectory", str(package), "-ExpectedCommit", ""],
-                            capture_output=True, text=True, env=env, timeout=20)
+                            capture_output=True, env=env, timeout=20)
     assert result.returncode != 0
-    assert "BUILD.txt vide" in result.stderr
-    assert "Qualification Windows : demarrage" not in result.stdout
+    assert b"BUILD.txt vide" in result.stderr
+    assert b"Qualification Windows : demarrage" not in result.stdout
 
 
 def test_legacy_entry_point_delegates_without_a_second_probe():
